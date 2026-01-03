@@ -1,0 +1,230 @@
+// ZenMail Database Schema
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Model
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  password      String
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  orders        Order[]
+  domains       Domain[]
+  mailboxes     Mailbox[]
+  reseller      Reseller?
+
+  @@map("users")
+}
+
+// Account Model (for OAuth)
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+// Plan Model
+model Plan {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String
+  priceINR    Float
+  priceUSD    Float
+  priceEUR    Float
+  features    String[] // JSON array of features
+  maxMailbox  Int // -1 for unlimited
+  storagePerMailbox Int // in GB
+  popular     Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders Order[]
+
+  @@map("plans")
+}
+
+// Order Model
+model Order {
+  id              String   @id @default(cuid())
+  userId          String
+  planId          String
+  domainId        String?
+  billingPeriod   String // monthly, annual
+  amount          Float
+  currency        String
+  status          String // pending, completed, failed, refunded
+  paymentMethod   String?
+  paymentId       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id])
+  plan   Plan    @relation(fields: [planId], references: [id])
+  domain Domain? @relation(fields: [domainId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("orders")
+}
+
+// Domain Model
+model Domain {
+  id              String    @id @default(cuid())
+  userId          String
+  name            String    @unique
+  tld             String
+  registrar       String?
+  registeredAt    DateTime?
+  expiresAt       DateTime?
+  autoRenew       Boolean   @default(true)
+  dnsManaged      Boolean   @default(false)
+  whoisPrivacy    Boolean   @default(false)
+  status          String    @default("active") // active, expired, pending
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id])
+  orders    Order[]
+  mailboxes Mailbox[]
+
+  @@index([userId])
+  @@map("domains")
+}
+
+// Mailbox Model
+model Mailbox {
+  id          String   @id @default(cuid())
+  userId      String
+  domainId    String
+  email       String   @unique
+  password    String
+  quota       Int // in MB
+  usedQuota   Int      @default(0)
+  status      String   @default("active") // active, suspended, deleted
+  forwardTo   String?
+  autoResponder Boolean @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id])
+  domain Domain @relation(fields: [domainId], references: [id])
+
+  @@index([userId])
+  @@index([domainId])
+  @@map("mailboxes")
+}
+
+// Reseller Model
+model Reseller {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  companyName     String
+  phone           String
+  commissionRate  Float    @default(0.40)
+  totalEarnings   Float    @default(0)
+  pendingPayout   Float    @default(0)
+  lastPayoutAt    DateTime?
+  status          String   @default("active") // active, suspended
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user          User            @relation(fields: [userId], references: [id])
+  referrals     ResellerSale[]
+
+  @@map("resellers")
+}
+
+// Reseller Sale Model
+model ResellerSale {
+  id          String   @id @default(cuid())
+  resellerId  String
+  orderId     String
+  commission  Float
+  status      String   @default("pending") // pending, paid
+  paidAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  reseller Reseller @relation(fields: [resellerId], references: [id])
+
+  @@index([resellerId])
+  @@index([status])
+  @@map("reseller_sales")
+}
+
+// DNS Record Model (for managed DNS)
+model DNSRecord {
+  id        String   @id @default(cuid())
+  domainId  String
+  type      String // A, AAAA, CNAME, MX, TXT, etc.
+  name      String
+  value     String
+  ttl       Int      @default(3600)
+  priority  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([domainId])
+  @@map("dns_records")
+}
+
+// Invoice Model
+model Invoice {
+  id          String   @id @default(cuid())
+  userId      String
+  orderId     String
+  invoiceNumber String @unique
+  amount      Float
+  currency    String
+  status      String   @default("paid") // paid, pending, overdue
+  dueDate     DateTime
+  paidAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
+  @@map("invoices")
+}
+
+// Support Ticket Model
+model SupportTicket {
+  id          String   @id @default(cuid())
+  userId      String
+  subject     String
+  message     String
+  status      String   @default("open") // open, in_progress, closed
+  priority    String   @default("normal") // low, normal, high, urgent
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("support_tickets")
+}
